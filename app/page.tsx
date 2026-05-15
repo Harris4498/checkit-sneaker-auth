@@ -1,10 +1,9 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { BRANDS, BrandId, Brand } from '@/lib/brands';
 
 type Verdict = 'suspicious' | 'uncertain' | 'no_issues';
-
 interface AnalysisResult {
   verdict: Verdict;
   concerns: string[];
@@ -13,49 +12,105 @@ interface AnalysisResult {
   brand: string;
 }
 
+// Shot slot definitions — logo hint is overridden per brand
+type SlotId = 'side' | 'outsole' | 'logo' | 'label' | 'box';
+interface Slot {
+  id: SlotId;
+  label: string;
+  hint: string;
+  tip: string;
+  required: boolean;
+  icon: string;
+}
+
+const BASE_SLOTS: Slot[] = [
+  {
+    id: 'side',
+    label: '측면 전체',
+    hint: '신발 옆면이 전부 나오게',
+    tip: '바닥에 놓고 정측면에서 찍어주세요',
+    required: true,
+    icon: '👟',
+  },
+  {
+    id: 'outsole',
+    label: '밑창 (아웃솔)',
+    hint: '신발을 뒤집어 밑창 전체',
+    tip: '패턴과 재질이 선명하게 나오게',
+    required: true,
+    icon: '🔍',
+  },
+  {
+    id: 'logo',
+    label: '로고 클로즈업',
+    hint: '브랜드 로고 부분',
+    tip: '최대한 가까이, 흔들림 없이',
+    required: true,
+    icon: '🏷',
+  },
+  {
+    id: 'label',
+    label: '내부 라벨',
+    hint: '안쪽 사이즈·SKU 라벨',
+    tip: '설포(tongue) 안쪽 라벨이나 인솔',
+    required: false,
+    icon: '📋',
+  },
+  {
+    id: 'box',
+    label: '박스 라벨',
+    hint: '박스 옆면 바코드 스티커',
+    tip: '바코드와 폰트가 선명하게',
+    required: false,
+    icon: '📦',
+  },
+];
+
+const BRAND_LOGO_HINTS: Record<BrandId, { hint: string; tip: string }> = {
+  nike:       { hint: '스우시(Swoosh) 로고 클로즈업', tip: '로고 끝이 선명하게 나오게' },
+  adidas:     { hint: '쓰리스트라이프 클로즈업',       tip: '세 줄 간격·각도가 모두 나오게' },
+  newbalance: { hint: '"N" 로고 클로즈업',              tip: 'N 획 두께·기울기가 보이게' },
+  jordan:     { hint: 'Jumpman 로고 클로즈업',          tip: '팔·다리 실루엣 비율이 보이게' },
+};
+
+function getSlots(brandId: BrandId | null): Slot[] {
+  if (!brandId) return BASE_SLOTS;
+  return BASE_SLOTS.map(s =>
+    s.id === 'logo'
+      ? { ...s, ...BRAND_LOGO_HINTS[brandId] }
+      : s
+  );
+}
+
+// ─── Verdict config ────────────────────────────────────────────
 const VERDICT_CONFIG = {
   suspicious: {
-    label: '의심 정황 발견',
-    sublabel: 'Suspicious',
-    stamp: '!',
-    stampBg: 'bg-[#FF4651]',
-    stampText: 'text-white',
-    tagBg: 'bg-[#FFF0F0]',
-    tagText: 'text-[#FF4651]',
-    tagBorder: 'border-[#FFD0D0]',
+    label: '의심 정황 발견', sublabel: 'Suspicious',
+    stamp: '!', stampBg: 'bg-[#FF4651]', stampText: 'text-white',
+    tagBg: 'bg-[#FFF0F0]', tagText: 'text-[#FF4651]', tagBorder: 'border-[#FFD0D0]',
     headerBg: 'bg-[#FFF5F5]',
   },
   uncertain: {
-    label: '일부 확인 필요',
-    sublabel: 'Uncertain',
-    stamp: '?',
-    stampBg: 'bg-[#FF8A00]',
-    stampText: 'text-white',
-    tagBg: 'bg-[#FFF8ED]',
-    tagText: 'text-[#FF8A00]',
-    tagBorder: 'border-[#FFE4B0]',
+    label: '일부 확인 필요', sublabel: 'Uncertain',
+    stamp: '?', stampBg: 'bg-[#FF8A00]', stampText: 'text-white',
+    tagBg: 'bg-[#FFF8ED]', tagText: 'text-[#FF8A00]', tagBorder: 'border-[#FFE4B0]',
     headerBg: 'bg-[#FFFBF0]',
   },
   no_issues: {
-    label: '특이사항 없음',
-    sublabel: 'No Issues',
-    stamp: '✓',
-    stampBg: 'bg-[#00C37D]',
-    stampText: 'text-white',
-    tagBg: 'bg-[#F0FFF8]',
-    tagText: 'text-[#00A86B]',
-    tagBorder: 'border-[#B0EEDD]',
+    label: '특이사항 없음', sublabel: 'No Issues',
+    stamp: '✓', stampBg: 'bg-[#00C37D]', stampText: 'text-white',
+    tagBg: 'bg-[#F0FFF8]', tagText: 'text-[#00A86B]', tagBorder: 'border-[#B0EEDD]',
     headerBg: 'bg-[#F5FFFB]',
   },
 };
 
+// ─── Result view ───────────────────────────────────────────────
 function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand: Brand; onReset: () => void }) {
   const cfg = VERDICT_CONFIG[result.verdict];
   const [guideOpen, setGuideOpen] = useState(false);
 
   return (
     <div className="bg-white min-h-screen">
-      {/* Verdict Hero */}
       <div className={`${cfg.headerBg} px-5 pt-8 pb-6 border-b border-[#EEEEEE]`}>
         <div className="flex items-center gap-4 mb-4">
           <div className={`w-16 h-16 rounded-2xl ${cfg.stampBg} flex items-center justify-center text-3xl font-black ${cfg.stampText} shrink-0`}>
@@ -72,14 +127,12 @@ function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand:
         </p>
       </div>
 
-      {/* Disclaimer */}
       <div className="px-5 py-3 border-b border-[#EEEEEE] bg-[#FAFAFA]">
         <p className="text-[11px] text-[#8D8D8D] leading-relaxed">
           본 결과는 AI 참고용 분석으로 법적 효력이 없습니다. 정확한 감정은 공인 검수 기관을 이용하세요.
         </p>
       </div>
 
-      {/* Concerns */}
       {result.concerns.length > 0 && (
         <div className="px-5 py-5 border-b border-[#EEEEEE]">
           <div className="flex items-center gap-2 mb-3">
@@ -97,7 +150,6 @@ function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand:
         </div>
       )}
 
-      {/* Positives */}
       {result.positives.length > 0 && (
         <div className="px-5 py-5 border-b border-[#EEEEEE]">
           <div className="flex items-center gap-2 mb-3">
@@ -115,12 +167,8 @@ function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand:
         </div>
       )}
 
-      {/* Guide accordion */}
       <div className="border-b border-[#EEEEEE]">
-        <button
-          onClick={() => setGuideOpen(v => !v)}
-          className="w-full flex items-center justify-between px-5 py-4"
-        >
+        <button onClick={() => setGuideOpen(v => !v)} className="w-full flex items-center justify-between px-5 py-4">
           <span className="text-sm font-bold text-[#111111]">{brand.name} 정가품 구별 가이드</span>
           <span className="text-[#8D8D8D] text-lg">{guideOpen ? '−' : '+'}</span>
         </button>
@@ -142,12 +190,8 @@ function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand:
         )}
       </div>
 
-      {/* Reset */}
       <div className="px-5 py-5">
-        <button
-          onClick={onReset}
-          className="w-full py-4 rounded-xl border-2 border-[#111111] text-[#111111] font-bold text-sm tracking-tight hover:bg-[#111111] hover:text-white transition-all duration-150"
-        >
+        <button onClick={onReset} className="w-full py-4 rounded-xl border-2 border-[#111111] text-[#111111] font-bold text-sm hover:bg-[#111111] hover:text-white transition-all duration-150">
           다시 분석하기
         </button>
       </div>
@@ -155,43 +199,122 @@ function ResultView({ result, brand, onReset }: { result: AnalysisResult; brand:
   );
 }
 
+// ─── Shot slot card ────────────────────────────────────────────
+function SlotCard({
+  slot,
+  preview,
+  onClick,
+  onRemove,
+}: {
+  slot: Slot;
+  preview: string | null;
+  onClick: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-stretch gap-3 bg-white border border-[#EEEEEE] rounded-xl overflow-hidden">
+      {/* Photo area */}
+      <button
+        onClick={onClick}
+        className="relative shrink-0 w-[88px] h-[88px] bg-[#F5F5F5] flex flex-col items-center justify-center gap-1"
+      >
+        {preview ? (
+          <>
+            <img src={preview} alt="" className="w-full h-full object-cover" />
+            <button
+              onClick={e => { e.stopPropagation(); onRemove(); }}
+              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white text-xs flex items-center justify-center"
+            >
+              ×
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-xl">{slot.icon}</span>
+            <span className="text-[10px] text-[#AAAAAA] font-medium">탭하여 추가</span>
+          </>
+        )}
+      </button>
+
+      {/* Text area */}
+      <div className="flex flex-col justify-center py-3 pr-3 flex-1 min-w-0">
+        <div className="flex items-center gap-1.5 mb-0.5">
+          <span className="text-[13px] font-bold text-[#111111]">{slot.label}</span>
+          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+            slot.required
+              ? 'bg-[#111111] text-white'
+              : 'bg-[#F0F0F0] text-[#888888]'
+          }`}>
+            {slot.required ? '필수' : '선택'}
+          </span>
+          {preview && <span className="text-[10px] text-[#00C37D] font-bold ml-auto">완료 ✓</span>}
+        </div>
+        <p className="text-[12px] text-[#444444] font-medium leading-snug">{slot.hint}</p>
+        <p className="text-[11px] text-[#AAAAAA] mt-0.5 leading-snug">{slot.tip}</p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main page ─────────────────────────────────────────────────
 export default function Home() {
   const [selectedBrand, setSelectedBrand] = useState<BrandId | null>(null);
-  const [images, setImages] = useState<File[]>([]);
-  const [previews, setPreviews] = useState<string[]>([]);
+  const [slotFiles, setSlotFiles] = useState<Partial<Record<SlotId, File>>>({});
+  const [slotPreviews, setSlotPreviews] = useState<Partial<Record<SlotId, string>>>({});
+  const [activeSlot, setActiveSlot] = useState<SlotId | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const addImages = useCallback((files: File[]) => {
-    const imageFiles = files.filter(f => f.type.startsWith('image/'));
-    setImages(prev => {
-      const next = [...prev, ...imageFiles].slice(0, 5);
-      setPreviews(next.map(f => URL.createObjectURL(f)));
-      return next;
-    });
-  }, []);
+  const slots = getSlots(selectedBrand);
+  const filledCount = Object.keys(slotFiles).length;
+  const requiredFilled = slots.filter(s => s.required).every(s => slotFiles[s.id]);
 
-  const removeImage = (idx: number) => {
-    setImages(prev => prev.filter((_, i) => i !== idx));
-    setPreviews(prev => prev.filter((_, i) => i !== idx));
+  const openSlot = (id: SlotId) => {
+    setActiveSlot(id);
+    setTimeout(() => fileInputRef.current?.click(), 0);
   };
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeSlot) return;
+    const url = URL.createObjectURL(file);
+    setSlotFiles(prev => ({ ...prev, [activeSlot]: file }));
+    setSlotPreviews(prev => ({ ...prev, [activeSlot]: url }));
+    e.target.value = '';
+    setActiveSlot(null);
+  };
+
+  const removeSlot = (id: SlotId) => {
+    setSlotFiles(prev => { const n = { ...prev }; delete n[id]; return n; });
+    setSlotPreviews(prev => { const n = { ...prev }; delete n[id]; return n; });
+  };
+
+  // Drag-and-drop onto the overall upload section fills slots in order
+  const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    addImages(Array.from(e.dataTransfer.files));
-  }, [addImages]);
+    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+    const emptySlots = slots.filter(s => !slotFiles[s.id]);
+    files.forEach((file, i) => {
+      if (!emptySlots[i]) return;
+      const id = emptySlots[i].id;
+      setSlotFiles(prev => ({ ...prev, [id]: file }));
+      setSlotPreviews(prev => ({ ...prev, [id]: URL.createObjectURL(file) }));
+    });
+  };
 
   const handleSubmit = async () => {
-    if (!selectedBrand || images.length < 3) return;
+    if (!selectedBrand || !requiredFilled) return;
     setLoading(true);
     setError(null);
     const formData = new FormData();
     formData.append('brand', selectedBrand);
-    images.forEach(img => formData.append('images', img));
+    slots.forEach(s => {
+      if (slotFiles[s.id]) formData.append('images', slotFiles[s.id]!);
+    });
     try {
       const res = await fetch('/api/verify', { method: 'POST', body: formData });
       const data = await res.json();
@@ -206,18 +329,16 @@ export default function Home() {
 
   const reset = () => {
     setSelectedBrand(null);
-    setImages([]);
-    setPreviews([]);
+    setSlotFiles({});
+    setSlotPreviews({});
     setResult(null);
     setError(null);
   };
 
   const brand = selectedBrand ? BRANDS[selectedBrand] : null;
-  const canSubmit = !!(selectedBrand && images.length >= 3 && !loading);
+  const canSubmit = !!(selectedBrand && requiredFilled && !loading);
 
-  if (result && brand) {
-    return <ResultView result={result} brand={brand} onReset={reset} />;
-  }
+  if (result && brand) return <ResultView result={result} brand={brand} onReset={reset} />;
 
   return (
     <div className="min-h-screen bg-[#F5F5F5]">
@@ -225,28 +346,20 @@ export default function Home() {
       <header className="bg-white border-b border-[#EEEEEE] sticky top-0 z-20">
         <div className="max-w-lg mx-auto px-5 h-14 flex items-center justify-between">
           <span className="text-[17px] font-black text-[#111111] tracking-tight">CheckIt</span>
-          <span className="text-[11px] font-bold text-[#FF4651] bg-[#FFF0F0] border border-[#FFD0D0] px-2.5 py-1 rounded-full">
-            AI 참고용
-          </span>
+          <span className="text-[11px] font-bold text-[#FF4651] bg-[#FFF0F0] border border-[#FFD0D0] px-2.5 py-1 rounded-full">AI 참고용</span>
         </div>
       </header>
 
       <main className="max-w-lg mx-auto">
-        {/* Hero strip */}
+        {/* Hero */}
         <div className="bg-white px-5 pt-6 pb-5 border-b border-[#EEEEEE]">
-          <h1 className="text-[22px] font-black text-[#111111] leading-snug">
-            스니커즈 정가품<br />참고 분석
-          </h1>
+          <h1 className="text-[22px] font-black text-[#111111] leading-snug">스니커즈 정가품<br />참고 분석</h1>
           <p className="text-xs text-[#8D8D8D] mt-1.5 leading-relaxed">
-            브랜드를 선택하고 사진 3~5장을 올리면<br />AI가 가품 의심 정황을 분석해드립니다.
+            브랜드를 선택하고 안내에 따라 사진을 올리면<br />AI가 가품 의심 정황을 분석해드립니다.
           </p>
         </div>
-
-        {/* Disclaimer bar */}
         <div className="bg-[#FAFAFA] border-b border-[#EEEEEE] px-5 py-2.5">
-          <p className="text-[11px] text-[#8D8D8D]">
-            본 서비스는 참고용이며 법적 효력이 있는 정품 감정이 아닙니다.
-          </p>
+          <p className="text-[11px] text-[#8D8D8D]">본 서비스는 참고용이며 법적 효력이 있는 정품 감정이 아닙니다.</p>
         </div>
 
         {/* STEP 1 — Brand */}
@@ -255,7 +368,6 @@ export default function Home() {
             <span className="w-5 h-5 rounded-full bg-[#111111] text-white text-[11px] font-bold flex items-center justify-center">1</span>
             <span className="text-[13px] font-bold text-[#111111]">브랜드 선택</span>
           </div>
-          {/* Horizontal scroll tabs */}
           <div className="flex gap-2 px-5 pb-5 overflow-x-auto scrollbar-hide">
             {(Object.values(BRANDS) as Brand[]).map((b) => {
               const active = selectedBrand === b.id;
@@ -264,91 +376,72 @@ export default function Home() {
                   key={b.id}
                   onClick={() => setSelectedBrand(b.id as BrandId)}
                   className={`shrink-0 flex flex-col items-start px-4 py-3 rounded-xl border transition-all text-left w-[140px] ${
-                    active
-                      ? 'bg-[#111111] border-[#111111] text-white'
-                      : 'bg-white border-[#DDDDDD] text-[#111111] hover:border-[#999]'
+                    active ? 'bg-[#111111] border-[#111111]' : 'bg-white border-[#DDDDDD] hover:border-[#999]'
                   }`}
                 >
                   <span className={`text-[13px] font-bold leading-tight ${active ? 'text-white' : 'text-[#111111]'}`}>{b.name}</span>
-                  <span className={`text-[11px] mt-1 leading-snug ${active ? 'text-[#AAAAAA]' : 'text-[#8D8D8D]'}`}>
-                    {b.popular.slice(0, 2).join('\n')}
-                  </span>
+                  <span className={`text-[11px] mt-1 leading-snug ${active ? 'text-[#AAAAAA]' : 'text-[#8D8D8D]'}`}>{b.popular.slice(0, 2).join('\n')}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* STEP 2 — Upload */}
+        {/* STEP 2 — Guided photo upload */}
         <div className="bg-white mt-2 border-y border-[#EEEEEE]">
           <div className="px-5 pt-5 pb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[#111111] text-white text-[11px] font-bold flex items-center justify-center">2</span>
               <span className="text-[13px] font-bold text-[#111111]">사진 업로드</span>
             </div>
-            <span className={`text-[12px] font-semibold tabular-nums ${images.length >= 3 ? 'text-[#00C37D]' : 'text-[#8D8D8D]'}`}>
-              {images.length} / 5
-              {images.length >= 3 && <span className="ml-1">✓</span>}
+            <span className={`text-[12px] font-semibold tabular-nums ${requiredFilled ? 'text-[#00C37D]' : 'text-[#8D8D8D]'}`}>
+              {filledCount} / 5 {requiredFilled && '✓'}
             </span>
           </div>
 
-          <div className="px-5 pb-5 space-y-3">
-            {images.length < 5 && (
-              <div
-                onDrop={handleDrop}
-                onDragOver={e => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-xl py-8 text-center cursor-pointer transition-all ${
-                  dragging
-                    ? 'border-[#111111] bg-[#F5F5F5]'
-                    : 'border-[#DDDDDD] hover:border-[#999]'
-                }`}
-              >
-                <p className="text-2xl mb-2">📷</p>
-                <p className="text-[13px] font-semibold text-[#222222]">사진 드래그 또는 탭해서 선택</p>
-                <p className="text-[11px] text-[#8D8D8D] mt-1">최소 3장, 최대 5장 · JPG / PNG / WEBP</p>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={e => addImages(Array.from(e.target.files || []))}
-                />
-              </div>
-            )}
-
-            {previews.length > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {previews.map((src, i) => (
-                  <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-[#F5F5F5]">
-                    <img src={src} alt="" className="w-full h-full object-cover" />
-                    <button
-                      onClick={() => removeImage(i)}
-                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white text-xs flex items-center justify-center"
-                    >
-                      ×
-                    </button>
-                    {i === 0 && (
-                      <span className="absolute bottom-1.5 left-1.5 text-[9px] font-bold bg-black/60 text-white px-1.5 py-0.5 rounded">대표</span>
-                    )}
-                  </div>
-                ))}
-                {images.length < 5 && (
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="aspect-square rounded-xl border-2 border-dashed border-[#DDDDDD] flex items-center justify-center text-[#BBBBBB] hover:border-[#999] transition-colors"
-                  >
-                    <span className="text-2xl">+</span>
-                  </button>
-                )}
-              </div>
-            )}
+          {/* Tip bar */}
+          <div className="mx-5 mb-4 bg-[#F5F5F5] rounded-xl px-4 py-2.5 flex items-start gap-2">
+            <span className="text-base shrink-0">💡</span>
+            <p className="text-[11px] text-[#555555] leading-relaxed">
+              각 칸을 탭해서 해당 부위를 찍어 올려주세요.
+              한꺼번에 드래그해서 넣으면 순서대로 채워집니다.
+            </p>
           </div>
+
+          {/* Slot list */}
+          <div
+            className="px-5 pb-5 space-y-2.5"
+            onDrop={handleDrop}
+            onDragOver={e => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+          >
+            {dragging && (
+              <div className="border-2 border-dashed border-[#111111] rounded-xl py-4 text-center text-sm font-semibold text-[#111111] bg-[#F5F5F5]">
+                여기에 놓으면 순서대로 채워집니다
+              </div>
+            )}
+            {slots.map(slot => (
+              <SlotCard
+                key={slot.id}
+                slot={slot}
+                preview={slotPreviews[slot.id] ?? null}
+                onClick={() => openSlot(slot.id)}
+                onRemove={() => removeSlot(slot.id)}
+              />
+            ))}
+          </div>
+
+          {/* Hidden file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleFileChange}
+          />
         </div>
 
-        {/* STEP 3 — Checkpoints preview */}
+        {/* STEP 3 — Checkpoints */}
         {brand && (
           <div className="bg-white mt-2 border-y border-[#EEEEEE]">
             <div className="px-5 pt-5 pb-3 flex items-center gap-2">
@@ -378,8 +471,10 @@ export default function Home() {
           {!selectedBrand && (
             <p className="text-center text-[12px] text-[#8D8D8D] mb-3">브랜드를 먼저 선택해주세요</p>
           )}
-          {selectedBrand && images.length < 3 && (
-            <p className="text-center text-[12px] text-[#8D8D8D] mb-3">사진을 {3 - images.length}장 더 추가해주세요</p>
+          {selectedBrand && !requiredFilled && (
+            <p className="text-center text-[12px] text-[#8D8D8D] mb-3">
+              필수 사진 {slots.filter(s => s.required && !slotFiles[s.id]).map(s => s.label).join(', ')}을 추가해주세요
+            </p>
           )}
           <button
             onClick={handleSubmit}
@@ -395,9 +490,7 @@ export default function Home() {
                 <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 AI 분석 중...
               </span>
-            ) : (
-              '검수 시작'
-            )}
+            ) : '검수 시작'}
           </button>
         </div>
       </main>
