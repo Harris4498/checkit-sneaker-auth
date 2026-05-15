@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { BRANDS, BrandId, Brand } from '@/lib/brands';
 
 type Verdict = 'suspicious' | 'uncertain' | 'no_issues';
@@ -256,6 +256,230 @@ function SlotCard({
   );
 }
 
+// ─── Privacy consent text (개인정보보호법 기준) ─────────────────
+const PRIVACY_TEXT = `■ 개인정보 수집·이용 동의서
+
+CheckIt(이하 "서비스")은 대기 예약 및 서비스 출시 안내를 위해 아래와 같이 개인정보를 수집·이용합니다.
+
+1. 수집 항목
+   - 필수: 이름, 이메일 주소
+   - 선택: 휴대폰 번호
+
+2. 수집·이용 목적
+   - 서비스 정식 출시 시 사전 안내 및 우선 초대
+   - 대기 예약 현황 확인 및 관리
+   - 서비스 관련 공지사항 발송
+
+3. 보유·이용 기간
+   - 서비스 정식 출시 후 1년, 또는 이용자가 동의를 철회하는 시점까지
+   - 동의 철회 요청: checkit@sandburg.co.kr
+
+4. 동의 거부 권리 및 불이익
+   - 개인정보 수집·이용에 동의하지 않을 권리가 있습니다.
+   - 다만, 동의 거부 시 대기 예약 등록이 제한됩니다.
+
+5. 개인정보의 제3자 제공
+   - 수집된 개인정보는 제3자에게 제공되지 않습니다.
+
+본 동의서는 개인정보보호법 제15조에 따라 작성되었습니다.`;
+
+// ─── Waitlist modal ────────────────────────────────────────────
+function WaitlistModal({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  // Close on backdrop click / back gesture
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, phone, consent }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setSuccess(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    /* Backdrop */
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      {/* Sheet */}
+      <div className="w-full max-w-lg bg-white rounded-t-2xl overflow-hidden max-h-[92dvh] flex flex-col">
+        {/* Handle */}
+        <div className="flex justify-center pt-3 pb-1 shrink-0">
+          <div className="w-10 h-1 rounded-full bg-[#DDDDDD]" />
+        </div>
+
+        {/* Header */}
+        <div className="px-5 pt-2 pb-4 border-b border-[#EEEEEE] flex items-center justify-between shrink-0">
+          <div>
+            <h2 className="text-[17px] font-black text-[#111111]">대기 예약</h2>
+            <p className="text-[11px] text-[#8D8D8D] mt-0.5">출시 알림을 가장 먼저 받아보세요</p>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full bg-[#F5F5F5] text-[#666] text-lg">×</button>
+        </div>
+
+        <div className="overflow-y-auto flex-1">
+          {success ? (
+            /* Success state */
+            <div className="flex flex-col items-center justify-center py-16 px-8 text-center">
+              <div className="w-16 h-16 rounded-full bg-[#00C37D] flex items-center justify-center text-white text-3xl font-black mb-4">✓</div>
+              <h3 className="text-[18px] font-black text-[#111111] mb-2">예약 완료!</h3>
+              <p className="text-sm text-[#666666] leading-relaxed mb-1">
+                <span className="font-semibold text-[#111111]">{email}</span>로
+              </p>
+              <p className="text-sm text-[#666666] leading-relaxed">출시 알림을 보내드릴게요.</p>
+              <button
+                onClick={onClose}
+                className="mt-8 w-full py-4 rounded-xl bg-[#111111] text-white font-bold text-[15px]"
+              >
+                확인
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="px-5 py-5 space-y-4">
+              {/* Fields */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[12px] font-bold text-[#444444] mb-1.5">
+                    이름 <span className="text-[#FF4651]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    placeholder="홍길동"
+                    required
+                    className="w-full border border-[#DDDDDD] rounded-xl px-4 py-3 text-[14px] text-[#111111] placeholder-[#BBBBBB] focus:outline-none focus:border-[#111111] transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-bold text-[#444444] mb-1.5">
+                    이메일 <span className="text-[#FF4651]">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="example@email.com"
+                    required
+                    className="w-full border border-[#DDDDDD] rounded-xl px-4 py-3 text-[14px] text-[#111111] placeholder-[#BBBBBB] focus:outline-none focus:border-[#111111] transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-bold text-[#444444] mb-1.5">
+                    휴대폰 번호 <span className="text-[#AAAAAA] font-normal">(선택)</span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    placeholder="010-0000-0000"
+                    className="w-full border border-[#DDDDDD] rounded-xl px-4 py-3 text-[14px] text-[#111111] placeholder-[#BBBBBB] focus:outline-none focus:border-[#111111] transition-colors"
+                  />
+                </div>
+              </div>
+
+              {/* Privacy consent */}
+              <div className="bg-[#F9F9F9] border border-[#EEEEEE] rounded-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPrivacyOpen(v => !v)}
+                  className="w-full flex items-center justify-between px-4 py-3.5"
+                >
+                  <span className="text-[12px] font-bold text-[#333333]">개인정보 수집·이용 동의 내용 보기</span>
+                  <span className="text-[#8D8D8D] text-base">{privacyOpen ? '−' : '+'}</span>
+                </button>
+                {privacyOpen && (
+                  <div className="px-4 pb-4 border-t border-[#EEEEEE]">
+                    <pre className="mt-3 text-[11px] text-[#555555] leading-relaxed whitespace-pre-wrap font-sans">
+                      {PRIVACY_TEXT}
+                    </pre>
+                  </div>
+                )}
+              </div>
+
+              {/* Consent checkbox */}
+              <label className="flex items-start gap-3 cursor-pointer">
+                <div className="relative mt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={e => setConsent(e.target.checked)}
+                    className="sr-only"
+                  />
+                  <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
+                    consent ? 'bg-[#111111] border-[#111111]' : 'bg-white border-[#DDDDDD]'
+                  }`}>
+                    {consent && <span className="text-white text-[11px] font-bold">✓</span>}
+                  </div>
+                </div>
+                <span className="text-[13px] text-[#333333] leading-snug">
+                  개인정보 수집·이용에 동의합니다.{' '}
+                  <span className="text-[#FF4651] font-semibold">(필수)</span>
+                </span>
+              </label>
+
+              {error && (
+                <div className="bg-[#FFF0F0] border border-[#FFD0D0] rounded-xl px-4 py-3 text-sm text-[#CC0000]">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={!consent || !name || !email || loading}
+                className={`w-full py-4 rounded-xl font-bold text-[15px] transition-all ${
+                  consent && name && email && !loading
+                    ? 'bg-[#111111] text-white active:scale-[0.98]'
+                    : 'bg-[#DDDDDD] text-[#AAAAAA] cursor-not-allowed'
+                }`}
+              >
+                {loading ? (
+                  <span className="flex items-center justify-center gap-2.5">
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    등록 중...
+                  </span>
+                ) : '대기 예약 등록'}
+              </button>
+
+              <p className="text-center text-[11px] text-[#AAAAAA] pb-2">
+                수집된 정보는 출시 안내 목적으로만 사용되며 제3자에게 제공되지 않습니다.
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main page ─────────────────────────────────────────────────
 export default function Home() {
   const [selectedBrand, setSelectedBrand] = useState<BrandId | null>(null);
@@ -266,6 +490,7 @@ export default function Home() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const slots = getSlots(selectedBrand);
@@ -342,6 +567,8 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-[#F5F5F5]">
+      {waitlistOpen && <WaitlistModal onClose={() => setWaitlistOpen(false)} />}
+
       {/* Header */}
       <header className="bg-white border-b border-[#EEEEEE] sticky top-0 z-20">
         <div className="max-w-lg mx-auto px-5 h-14 flex items-center justify-between">
@@ -357,6 +584,20 @@ export default function Home() {
           <p className="text-xs text-[#8D8D8D] mt-1.5 leading-relaxed">
             브랜드를 선택하고 안내에 따라 사진을 올리면<br />AI가 가품 의심 정황을 분석해드립니다.
           </p>
+          {/* Waitlist CTA */}
+          <button
+            onClick={() => setWaitlistOpen(true)}
+            className="mt-4 w-full flex items-center justify-between bg-[#111111] text-white rounded-xl px-4 py-3.5 hover:bg-[#333333] active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-base">🔔</span>
+              <div className="text-left">
+                <p className="text-[13px] font-bold leading-tight">정식 출시 알림 받기</p>
+                <p className="text-[11px] text-[#AAAAAA] mt-0.5">대기 예약하고 우선 초대 받으세요</p>
+              </div>
+            </div>
+            <span className="text-[#666666] text-lg shrink-0">›</span>
+          </button>
         </div>
         <div className="bg-[#FAFAFA] border-b border-[#EEEEEE] px-5 py-2.5">
           <p className="text-[11px] text-[#8D8D8D]">본 서비스는 참고용이며 법적 효력이 있는 정품 감정이 아닙니다.</p>
